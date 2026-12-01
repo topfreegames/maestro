@@ -23,10 +23,12 @@
 package rooms
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -286,6 +288,88 @@ func (m *RoomManager) ListRoomsWithDeletionPriority(ctx context.Context, activeS
 	result := append(toDeleteRooms, terminatingRooms...)
 
 	return result, nil
+}
+
+func (m *RoomManager) ListRoomsForRollingUpdate(ctx context.Context, schedulerName, targetVersion string, amount, minimumAvailableRooms int) ([]*game_room.GameRoom, error) {
+	if amount <= 0 {
+		return nil, nil
+	}
+	scheduler, err := m.SchedulerStorage.GetScheduler(ctx, schedulerName)
+	if err != nil {
+		return nil, fmt.Errorf("get active scheduler for rolling update: %w", err)
+	}
+	if !scheduler.DrainActiveRooms || scheduler.Spec.Version != targetVersion {
+		return nil, nil
+	}
+
+	statuses := []game_room.GameRoomStatus{
+		game_room.GameStatusReady,
+		game_room.GameStatusActive,
+		game_room.GameStatusOccupied,
+	}
+	instances, err := m.InstanceStorage.GetAllInstances(ctx, schedulerName)
+	if err != nil {
+		return nil, fmt.Errorf("list instances for rolling update: %w", err)
+	}
+	// Redis scans can return the same instance more than once.
+	instanceStatuses := make(map[string]game_room.InstanceStatusType, len(instances))
+	for _, instance := range instances {
+		instanceStatuses[instance.ID] = instance.Status.Type
+	}
+
+	availableRooms := 0
+	replacementRooms := 0
+	var oldPendingRooms []*game_room.GameRoom
+	oldRooms := make(map[game_room.GameRoomStatus][]*game_room.GameRoom, len(statuses))
+	pingThreshold := m.Clock.Now().Add(-m.Config.RoomPingTimeout)
+	for id, instanceStatus := range instanceStatuses {
+		if instanceStatus != game_room.InstanceReady && instanceStatus != game_room.InstancePending {
+			continue
+		}
+		room, err := m.RoomStorage.GetRoom(ctx, schedulerName, id)
+		if errors.Is(err, porterrors.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("get room %s for rolling update: %w", id, err)
+		}
+		if instanceStatus == game_room.InstancePending {
+			if scheduler.IsSupersededPendingRoom(room) {
+				oldPendingRooms = append(oldPendingRooms, room)
+			}
+			continue
+		}
+		if room.IsValidationRoom || room.Version == "" || room.LastPingAt.Before(pingThreshold) || !slices.Contains(statuses, room.Status) {
+			continue
+		}
+
+		availableRooms++
+		if room.Version == targetVersion || scheduler.IsSameMajorVersion(room.Version) {
+			if room.Status == game_room.GameStatusReady || room.Status == game_room.GameStatusActive {
+				replacementRooms++
+			}
+			continue
+		}
+		oldRooms[room.Status] = append(oldRooms[room.Status], room)
+	}
+
+	// Pending rooms have not started serving, so removing them only uses the
+	// operation's deletion budget. Serving rooms need capacity to replace them.
+	selected := oldPendingRooms[:min(amount, len(oldPendingRooms))]
+	servingAmount := min(amount-len(selected), replacementRooms, availableRooms-minimumAvailableRooms)
+	if servingAmount <= 0 {
+		return selected, nil
+	}
+	slices.SortFunc(oldRooms[game_room.GameStatusActive], func(a, b *game_room.GameRoom) int {
+		return cmp.Compare(a.RunningMatches, b.RunningMatches)
+	})
+	for _, status := range statuses {
+		rooms := oldRooms[status]
+		count := min(len(rooms), servingAmount)
+		selected = append(selected, rooms[:count]...)
+		servingAmount -= count
+	}
+	return selected, nil
 }
 
 func (m *RoomManager) SchedulerMaxSurge(ctx context.Context, scheduler *entities.Scheduler) (int, error) {

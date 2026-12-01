@@ -84,7 +84,8 @@ func TestScheduler_ToScheduler(t *testing.T) {
 					Start: 40000,
 					End:   60000,
 				},
-				RoomsReplicas: 1,
+				RoomsReplicas:    1,
+				DrainActiveRooms: true,
 				MatchAllocation: &allocation.MatchAllocation{
 					MaxMatches: 2,
 				},

@@ -98,14 +98,14 @@ func (e *Executor) Execute(ctx context.Context, op *operation.Operation, definit
 
 	if removeDefinition.Amount > 0 {
 		logger.Debug("start removing rooms", zap.Int("amount", removeDefinition.Amount))
-		err := e.removeRoomsByAmount(ctx, logger, op.SchedulerName, removeDefinition.Amount, op, removeDefinition.Reason)
+		removedCount, err := e.removeRoomsByAmount(ctx, logger, op, removeDefinition)
 		if err != nil {
 			reportDeletionFailedTotal(op.SchedulerName, op.ID)
 			logger.Warn("error removing rooms", zap.Error(err))
 
 			return fmt.Errorf("error removing rooms by amount: %w", err)
 		}
-		e.operationManager.AppendOperationEventToExecutionHistory(ctx, op, fmt.Sprintf("removed %d rooms", removeDefinition.Amount))
+		e.operationManager.AppendOperationEventToExecutionHistory(ctx, op, fmt.Sprintf("removed %d rooms", removedCount))
 	}
 
 	logger.Debug("finished deleting rooms")
@@ -127,15 +127,10 @@ func (e *Executor) removeRoomsByIDs(ctx context.Context, schedulerName string, r
 	return nil
 }
 
-func (e *Executor) removeRoomsByAmount(ctx context.Context, logger *zap.Logger, schedulerName string, amount int, op *operation.Operation, reason string) error {
-	activeScheduler, err := e.schedulerManager.GetActiveScheduler(ctx, schedulerName)
+func (e *Executor) removeRoomsByAmount(ctx context.Context, logger *zap.Logger, op *operation.Operation, def *Definition) (int, error) {
+	rooms, err := e.selectRoomsToRemove(ctx, op.SchedulerName, def)
 	if err != nil {
-		return err
-	}
-
-	rooms, err := e.roomManager.ListRoomsWithDeletionPriority(ctx, activeScheduler, amount)
-	if err != nil {
-		return err
+		return 0, err
 	}
 
 	logger.Debug("removing rooms by amount sorting by version",
@@ -147,12 +142,27 @@ func (e *Executor) removeRoomsByAmount(ctx context.Context, logger *zap.Logger, 
 		})),
 	)
 
-	err = e.deleteRooms(ctx, rooms, op, reason)
-	if err != nil {
-		return err
+	if err := e.deleteRooms(ctx, rooms, op, def.Reason); err != nil {
+		return 0, err
 	}
 
-	return nil
+	return len(rooms), nil
+}
+
+func (e *Executor) selectRoomsToRemove(ctx context.Context, schedulerName string, def *Definition) ([]*game_room.GameRoom, error) {
+	if def.Reason == RollingUpdateReplace && def.TargetVersion != "" {
+		return e.roomManager.ListRoomsForRollingUpdate(ctx, schedulerName, def.TargetVersion, def.Amount, def.MinimumAvailableRooms)
+	}
+
+	scheduler, err := e.schedulerManager.GetActiveScheduler(ctx, schedulerName)
+	if err != nil {
+		return nil, err
+	}
+	if def.Reason == RollingUpdateReplace && scheduler.DrainActiveRooms {
+		// The next reconciliation will plan a replacement using the new policy.
+		return nil, nil
+	}
+	return e.roomManager.ListRoomsWithDeletionPriority(ctx, scheduler, def.Amount)
 }
 
 func (e *Executor) deleteRooms(ctx context.Context, rooms []*game_room.GameRoom, op *operation.Operation, reason string) error {

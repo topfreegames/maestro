@@ -54,6 +54,9 @@ type RoomManager interface {
 	// This function can return less rooms than the `amount` since it might not have
 	// enough rooms on the scheduler.
 	ListRoomsWithDeletionPriority(ctx context.Context, activeScheduler *entities.Scheduler, amount int) ([]*game_room.GameRoom, error)
+	// ListRoomsForRollingUpdate selects outdated rooms while preserving both the
+	// minimum available room count and capacity for new matches on the target version.
+	ListRoomsForRollingUpdate(ctx context.Context, schedulerName, targetVersion string, amount, minimumAvailableRooms int) ([]*game_room.GameRoom, error)
 	// CleanRoomState cleans the remaining state of a room. This function is
 	// intended to be used after a `DeleteRoom`, where the room instance is
 	// signaled to terminate.

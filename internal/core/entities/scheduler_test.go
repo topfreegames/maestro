@@ -247,6 +247,11 @@ func TestIsMajorVersion(t *testing.T) {
 			newScheduler:     &entities.Scheduler{MaxSurge: "100"},
 			expected:         false,
 		},
+		"drain active rooms is a minor update": {
+			currentScheduler: &entities.Scheduler{},
+			newScheduler:     &entities.Scheduler{DrainActiveRooms: true},
+			expected:         false,
+		},
 		"spec version shouldn't be a major": {
 			currentScheduler: &entities.Scheduler{Spec: game_room.Spec{Version: "v1.1.0"}},
 			newScheduler:     &entities.Scheduler{Spec: game_room.Spec{Version: "v1.2.0"}},

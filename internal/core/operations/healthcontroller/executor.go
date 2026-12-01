@@ -24,6 +24,7 @@ package healthcontroller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -38,6 +39,7 @@ import (
 	"github.com/topfreegames/maestro/internal/core/entities/game_room"
 	"github.com/topfreegames/maestro/internal/core/logs"
 	"github.com/topfreegames/maestro/internal/core/ports"
+	porterrors "github.com/topfreegames/maestro/internal/core/ports/errors"
 
 	"github.com/topfreegames/maestro/internal/core/entities/operation"
 	"github.com/topfreegames/maestro/internal/core/operations"
@@ -134,7 +136,7 @@ func (ex *Executor) Execute(ctx context.Context, op *operation.Operation, defini
 	}
 	reportDesiredNumberOfRooms(scheduler.Game, scheduler.Name, desiredNumberOfRooms)
 
-	err = ex.ensureDesiredAmountOfInstances(ctx, op, def, scheduler, logger, availableRooms, desiredNumberOfRooms, isRollingUpdating)
+	err = ex.ensureDesiredAmountOfInstances(ctx, op, def, scheduler, logger, availableRooms, existentGameRoomsInstancesMap, desiredNumberOfRooms, isRollingUpdating)
 	if err != nil {
 		logger.Error("cannot ensure desired amount of instances", zap.Error(err))
 		return err
@@ -191,28 +193,47 @@ func (ex *Executor) tryEnsureCorrectRoomsOnStorage(ctx context.Context, op *oper
 	}
 }
 
-func (ex *Executor) ensureDesiredAmountOfInstances(ctx context.Context, op *operation.Operation, def *Definition, scheduler *entities.Scheduler, logger *zap.Logger, availableRooms []string, desiredAmount int, isRollingUpdating bool) error {
+func (ex *Executor) ensureDesiredAmountOfInstances(ctx context.Context, op *operation.Operation, def *Definition, scheduler *entities.Scheduler, logger *zap.Logger, availableRooms []string, instances map[string]*game_room.Instance, desiredAmount int, isRollingUpdating bool) error {
 	var msgToAppend string
 	var tookAction bool
 	actualAmount := len(availableRooms)
+	removeAmount := actualAmount - desiredAmount
+	rollingDrain := isRollingUpdating && scheduler.DrainActiveRooms
+	if rollingDrain && removeAmount == 0 {
+		// A pending old pod can fill the scheduler's surge limit without
+		// contributing capacity. Free its slot before adding a replacement.
+		var err error
+		removeAmount, err = ex.countSupersededPendingRooms(ctx, scheduler, availableRooms, instances)
+		if err != nil {
+			return err
+		}
+	}
 	logger = logger.With(zap.Int("actual", actualAmount), zap.Int("desired", desiredAmount))
 	switch {
-	case actualAmount > desiredAmount: // Need to scale down
-		removeAmount := actualAmount - desiredAmount
-		reason := remove.ScaleDown
-		if isRollingUpdating {
-			reason = remove.RollingUpdateReplace
-			removeAmount = CapRollingUpdateDownscaleAmount(ctx, availableRooms, removeAmount, ex.roomStorage, scheduler, logger)
-		}
-		removeOperation, err := ex.operationManager.CreatePriorityOperation(ctx, op.SchedulerName, &remove.Definition{
+	case removeAmount > 0:
+		removeDefinition := &remove.Definition{
 			Amount: removeAmount,
-			Reason: reason,
-		})
+			Reason: remove.ScaleDown,
+		}
+		if isRollingUpdating {
+			removeDefinition.Reason = remove.RollingUpdateReplace
+			if rollingDrain {
+				removeDefinition.TargetVersion = scheduler.Spec.Version
+				removeDefinition.MinimumAvailableRooms = desiredAmount
+			} else {
+				removeDefinition.Amount = CapRollingUpdateDownscaleAmount(ctx, availableRooms, removeAmount, ex.roomStorage, scheduler, logger)
+			}
+		}
+		removeOperation, err := ex.operationManager.CreatePriorityOperation(ctx, op.SchedulerName, removeDefinition)
 		if err != nil {
 			return err
 		}
 		tookAction = true
-		msgToAppend = fmt.Sprintf("created operation (id: %s) to remove %v rooms.", removeOperation.ID, removeAmount)
+		if rollingDrain {
+			msgToAppend = fmt.Sprintf("created operation (id: %s) for rolling replacement of up to %d rooms.", removeOperation.ID, removeDefinition.Amount)
+		} else {
+			msgToAppend = fmt.Sprintf("created operation (id: %s) to remove %v rooms.", removeOperation.ID, removeDefinition.Amount)
+		}
 	case actualAmount < desiredAmount: // Need to scale up
 		addAmount := desiredAmount - actualAmount
 		addOperation, err := ex.operationManager.CreatePriorityOperation(ctx, op.SchedulerName, &add.Definition{
@@ -234,6 +255,26 @@ func (ex *Executor) ensureDesiredAmountOfInstances(ctx context.Context, op *oper
 		ex.operationManager.AppendOperationEventToExecutionHistory(ctx, op, msgToAppend)
 	}
 	return nil
+}
+
+func (ex *Executor) countSupersededPendingRooms(ctx context.Context, scheduler *entities.Scheduler, availableRooms []string, instances map[string]*game_room.Instance) (int, error) {
+	count := 0
+	for _, id := range availableRooms {
+		if instances[id].Status.Type != game_room.InstancePending {
+			continue
+		}
+		room, err := ex.roomStorage.GetRoom(ctx, scheduler.Name, id)
+		if errors.Is(err, porterrors.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("read pending room %s for rolling update: %w", id, err)
+		}
+		if scheduler.IsSupersededPendingRoom(room) {
+			count++
+		}
+	}
+	return count, nil
 }
 
 func (ex *Executor) findAvailableAndExpiredRooms(ctx context.Context, scheduler *entities.Scheduler, op *operation.Operation, existentGameRoomsInstancesMap map[string]*game_room.Instance) (availableRoomsIDs, expiredRoomsIDs []string) {
