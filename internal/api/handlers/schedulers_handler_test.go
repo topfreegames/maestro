@@ -57,6 +57,7 @@ import (
 	"github.com/topfreegames/maestro/internal/core/services/schedulers"
 	"github.com/topfreegames/maestro/internal/validations"
 	api "github.com/topfreegames/maestro/pkg/api/v1"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 func TestListSchedulers(t *testing.T) {
@@ -108,6 +109,26 @@ func TestListSchedulers(t *testing.T) {
 		require.NoError(t, err)
 
 		require.NotEmpty(t, response.Schedulers)
+	})
+
+	t.Run("includes the rolling update option when enabled", func(t *testing.T) {
+		ctx := context.Background()
+		ctrl := gomock.NewController(t)
+		cache := mockports.NewMockSchedulerCache(ctrl)
+		manager := schedulers.NewSchedulerManager(nil, cache, nil, nil)
+		cache.EXPECT().GetScheduler(gomock.Any(), "game").Return(&entities.Scheduler{
+			Name: "game", DrainActiveRooms: true,
+		}, nil)
+
+		mux := runtime.NewServeMux()
+		require.NoError(t, api.RegisterSchedulersServiceHandlerServer(ctx, mux, ProvideSchedulersHandler(manager)))
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/schedulers/game", nil))
+		require.Equal(t, http.StatusOK, response.Code)
+
+		var result api.GetSchedulerResponse
+		require.NoError(t, protojson.Unmarshal(response.Body.Bytes(), &result))
+		require.True(t, result.GetScheduler().GetRollingUpdate().GetDrainActiveRooms())
 	})
 
 	t.Run("with valid request and no scheduler found", func(t *testing.T) {

@@ -202,7 +202,7 @@ message Scheduler {
   // Configuration for matches allocation in the Game Rooms
   optional MatchAllocation match_allocation = 13;
   // Rolling update options.
-  RollingUpdate rolling_update = 14;
+  optional RollingUpdate rolling_update = 14;
 }
 
 // Scheduler message used in the "ListScheduler version" definition. The "spec" is not implemented
@@ -228,7 +228,7 @@ message SchedulerWithoutSpec {
   // Configuration for matches allocation in the Game Rooms
   optional MatchAllocation match_allocation = 9;
   // Rolling update options.
-  RollingUpdate rolling_update = 10;
+  optional RollingUpdate rolling_update = 10;
 }
 
 // The List Operation Item object representation.
