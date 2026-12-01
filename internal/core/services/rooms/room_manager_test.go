@@ -482,12 +482,13 @@ func TestRoomManager_ListRoomsForRollingUpdate(t *testing.T) {
 	newValidation := &game_room.GameRoom{ID: "validation", Version: "2.1.0", Status: game_room.GameStatusReady, LastPingAt: now, IsValidationRoom: true}
 
 	for _, test := range []struct {
-		name     string
-		rooms    []*game_room.GameRoom
-		notReady string
-		amount   int
-		floor    int
-		want     []*game_room.GameRoom
+		name              string
+		rooms             []*game_room.GameRoom
+		notReady          string
+		duplicateInstance string
+		amount            int
+		floor             int
+		want              []*game_room.GameRoom
 	}{
 		{
 			name:   "remove only the old pending room at the serving floor",
@@ -518,10 +519,11 @@ func TestRoomManager_ListRoomsForRollingUpdate(t *testing.T) {
 			want:   []*game_room.GameRoom{oldLight},
 		},
 		{
-			name:   "the same replacement cannot be counted twice below the floor",
-			rooms:  []*game_room.GameRoom{oldBusy, newReady},
-			amount: 1,
-			floor:  2,
+			name:              "a duplicate instance cannot count twice toward the serving floor",
+			rooms:             []*game_room.GameRoom{oldBusy, newReady},
+			duplicateInstance: newReady.ID,
+			amount:            1,
+			floor:             2,
 		},
 		{
 			name:     "full stale validation and pending rooms provide no replacement capacity",
@@ -553,7 +555,11 @@ func TestRoomManager_ListRoomsForRollingUpdate(t *testing.T) {
 				if room.Status == game_room.GameStatusPending || room.ID == test.notReady {
 					status = game_room.InstancePending
 				}
-				runtimeInstances = append(runtimeInstances, &game_room.Instance{ID: room.ID, Status: game_room.InstanceStatus{Type: status}})
+				instance := &game_room.Instance{ID: room.ID, Status: game_room.InstanceStatus{Type: status}}
+				runtimeInstances = append(runtimeInstances, instance)
+				if room.ID == test.duplicateInstance {
+					runtimeInstances = append(runtimeInstances, instance)
+				}
 			}
 			instances.EXPECT().GetAllInstances(ctx, scheduler.Name).Return(runtimeInstances, nil)
 

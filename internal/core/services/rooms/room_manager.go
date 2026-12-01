@@ -311,24 +311,29 @@ func (m *RoomManager) ListRoomsForRollingUpdate(ctx context.Context, schedulerNa
 	if err != nil {
 		return nil, fmt.Errorf("list instances for rolling update: %w", err)
 	}
+	// Redis scans can return the same instance more than once.
+	instanceStatuses := make(map[string]game_room.InstanceStatusType, len(instances))
+	for _, instance := range instances {
+		instanceStatuses[instance.ID] = instance.Status.Type
+	}
 
 	availableRooms := 0
 	replacementRooms := 0
 	var oldPendingRooms []*game_room.GameRoom
 	oldRooms := make(map[game_room.GameRoomStatus][]*game_room.GameRoom, len(statuses))
 	pingThreshold := m.Clock.Now().Add(-m.Config.RoomPingTimeout)
-	for _, instance := range instances {
-		if instance.Status.Type != game_room.InstanceReady && instance.Status.Type != game_room.InstancePending {
+	for id, instanceStatus := range instanceStatuses {
+		if instanceStatus != game_room.InstanceReady && instanceStatus != game_room.InstancePending {
 			continue
 		}
-		room, err := m.RoomStorage.GetRoom(ctx, schedulerName, instance.ID)
+		room, err := m.RoomStorage.GetRoom(ctx, schedulerName, id)
 		if errors.Is(err, porterrors.ErrNotFound) {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("get room %s for rolling update: %w", instance.ID, err)
+			return nil, fmt.Errorf("get room %s for rolling update: %w", id, err)
 		}
-		if instance.Status.Type == game_room.InstancePending {
+		if instanceStatus == game_room.InstancePending {
 			if scheduler.IsSupersededPendingRoom(room) {
 				oldPendingRooms = append(oldPendingRooms, room)
 			}
