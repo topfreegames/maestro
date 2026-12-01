@@ -468,6 +468,8 @@ func TestRoomManager_ListRoomsForRollingUpdate(t *testing.T) {
 	scheduler := newValidScheduler()
 	scheduler.Spec.Version = "2.1.0"
 	scheduler.DrainActiveRooms = true
+	oldPending := &game_room.GameRoom{ID: "old-pending", Version: "1.0.0", Status: game_room.GameStatusPending, LastPingAt: now.Add(-2 * time.Minute)}
+	startedPending := &game_room.GameRoom{ID: "started-pending", Version: "1.0.0", Status: game_room.GameStatusPending, PingStatus: game_room.GameRoomPingStatusReady, LastPingAt: now}
 	oldReady := &game_room.GameRoom{ID: "old-ready", Version: "1.0.0", Status: game_room.GameStatusReady, LastPingAt: now}
 	oldBusy := &game_room.GameRoom{ID: "old-busy", Version: "1.0.0", Status: game_room.GameStatusActive, RunningMatches: 8, LastPingAt: now}
 	oldLight := &game_room.GameRoom{ID: "old-light", Version: "1.0.0", Status: game_room.GameStatusActive, RunningMatches: 2, LastPingAt: now}
@@ -475,6 +477,7 @@ func TestRoomManager_ListRoomsForRollingUpdate(t *testing.T) {
 	newReady := &game_room.GameRoom{ID: "new-ready", Version: "2.1.0", Status: game_room.GameStatusReady, LastPingAt: now}
 	newActive := &game_room.GameRoom{ID: "new-active", Version: "2.0.0", Status: game_room.GameStatusActive, RunningMatches: 1, LastPingAt: now}
 	newFull := &game_room.GameRoom{ID: "new-full", Version: "2.1.0", Status: game_room.GameStatusOccupied, RunningMatches: 10, LastPingAt: now}
+	newPending := &game_room.GameRoom{ID: "new-pending", Version: "2.1.0", Status: game_room.GameStatusPending, LastPingAt: now}
 	newStale := &game_room.GameRoom{ID: "new-stale", Version: "2.1.0", Status: game_room.GameStatusReady, LastPingAt: now.Add(-2 * time.Minute)}
 	newValidation := &game_room.GameRoom{ID: "validation", Version: "2.1.0", Status: game_room.GameStatusReady, LastPingAt: now, IsValidationRoom: true}
 
@@ -486,6 +489,20 @@ func TestRoomManager_ListRoomsForRollingUpdate(t *testing.T) {
 		floor    int
 		want     []*game_room.GameRoom
 	}{
+		{
+			name:   "remove only the old pending room at the serving floor",
+			rooms:  []*game_room.GameRoom{newFull, newPending, startedPending, oldPending},
+			amount: 2,
+			floor:  1,
+			want:   []*game_room.GameRoom{oldPending},
+		},
+		{
+			name:   "pending removal leaves the serving room budget available",
+			rooms:  []*game_room.GameRoom{oldBusy, oldPending, newReady},
+			amount: 2,
+			floor:  1,
+			want:   []*game_room.GameRoom{oldPending, oldBusy},
+		},
 		{
 			name:   "old idle first then old active with fewer matches",
 			rooms:  []*game_room.GameRoom{oldBusy, oldLight, oldFull, oldReady, newReady, newActive},
@@ -529,25 +546,16 @@ func TestRoomManager_ListRoomsForRollingUpdate(t *testing.T) {
 			schedulers.EXPECT().GetScheduler(ctx, scheduler.Name).Return(scheduler, nil)
 			manager := New(clockmock.NewFakeClock(now), nil, storage, schedulers, nil, instances, nil, nil,
 				RoomManagerConfig{RoomPingTimeout: time.Minute})
-			idsByStatus := make(map[game_room.GameRoomStatus][]string)
+			var runtimeInstances []*game_room.Instance
 			for _, room := range test.rooms {
-				idsByStatus[room.Status] = append(idsByStatus[room.Status], room.ID)
 				storage.EXPECT().GetRoom(ctx, scheduler.Name, room.ID).Return(room, nil)
-				if room == newStale || room.IsValidationRoom {
-					continue
-				}
 				status := game_room.InstanceReady
-				if room.ID == test.notReady {
+				if room.Status == game_room.GameStatusPending || room.ID == test.notReady {
 					status = game_room.InstancePending
 				}
-				instance := &game_room.Instance{Status: game_room.InstanceStatus{Type: status}}
-				instances.EXPECT().GetInstance(ctx, scheduler.Name, room.ID).Return(instance, nil)
+				runtimeInstances = append(runtimeInstances, &game_room.Instance{ID: room.ID, Status: game_room.InstanceStatus{Type: status}})
 			}
-			for _, status := range []game_room.GameRoomStatus{
-				game_room.GameStatusReady, game_room.GameStatusActive, game_room.GameStatusOccupied,
-			} {
-				storage.EXPECT().GetRoomIDsByStatus(ctx, scheduler.Name, status).Return(idsByStatus[status], nil)
-			}
+			instances.EXPECT().GetAllInstances(ctx, scheduler.Name).Return(runtimeInstances, nil)
 
 			selected, err := manager.ListRoomsForRollingUpdate(ctx, scheduler.Name, scheduler.Spec.Version, test.amount, test.floor)
 			require.NoError(t, err)

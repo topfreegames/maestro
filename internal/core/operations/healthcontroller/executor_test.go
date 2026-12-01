@@ -1586,6 +1586,44 @@ func TestOptInRollingUpdateCarriesTargetAndRoomFloor(t *testing.T) {
 	operations.EXPECT().CreatePriorityOperation(ctx, target.Name, &remove.Definition{
 		Amount: 1, Reason: remove.RollingUpdateReplace, TargetVersion: target.Spec.Version, MinimumAvailableRooms: 1,
 	}).Return(op, nil)
+	operations.EXPECT().AppendOperationEventToExecutionHistory(ctx, op,
+		fmt.Sprintf("created operation (id: %s) for rolling replacement of up to 1 rooms.", op.ID))
+
+	assert.NoError(t, executor.Execute(ctx, op, definition))
+}
+
+func TestOptInRollingUpdateFreesAnOldPendingRoomSlotAtCapacity(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	rooms := mockports.NewMockRoomStorage(ctrl)
+	instances := mockports.NewMockGameRoomInstanceStorage(ctrl)
+	schedulers := mockports.NewMockSchedulerStorage(ctrl)
+	operations := mockports.NewMockOperationManager(ctrl)
+	autoscaler := mockports.NewMockAutoscaler(ctrl)
+	executor := healthcontroller.NewExecutor(rooms, nil, instances, schedulers, operations, autoscaler, healthcontroller.Config{})
+
+	old := newValidScheduler(nil)
+	target := newValidScheduler(&autoscaling.Autoscaling{Enabled: true, Min: 1, Max: 1})
+	target.Spec.Version = "2.0.0"
+	target.Spec.TerminationGracePeriod++
+	target.DrainActiveRooms = true
+	oldRoom := &game_room.GameRoom{ID: "old-pending", Version: old.Spec.Version, Status: game_room.GameStatusPending}
+	ctx := context.Background()
+	definition := &healthcontroller.Definition{}
+	op := operation.New(target.Name, definition.Name(), nil)
+
+	rooms.EXPECT().GetAllRoomIDs(ctx, target.Name).Return([]string{oldRoom.ID}, nil)
+	instances.EXPECT().GetAllInstances(ctx, target.Name).Return([]*game_room.Instance{
+		{ID: oldRoom.ID, Status: game_room.InstanceStatus{Type: game_room.InstancePending}},
+	}, nil)
+	schedulers.EXPECT().GetScheduler(ctx, target.Name).Return(target, nil)
+	autoscaler.EXPECT().CalculateDesiredNumberOfRooms(ctx, target).Return(1, nil)
+	rooms.EXPECT().GetRoom(ctx, target.Name, oldRoom.ID).Return(oldRoom, nil).Times(2)
+	schedulers.EXPECT().GetSchedulerWithFilter(ctx, &filters.SchedulerFilter{
+		Name: target.Name, Version: old.Spec.Version,
+	}).Return(old, nil)
+	operations.EXPECT().CreatePriorityOperation(ctx, target.Name, &remove.Definition{
+		Amount: 1, Reason: remove.RollingUpdateReplace, TargetVersion: target.Spec.Version, MinimumAvailableRooms: 1,
+	}).Return(op, nil)
 	operations.EXPECT().AppendOperationEventToExecutionHistory(ctx, op, gomock.Any())
 
 	assert.NoError(t, executor.Execute(ctx, op, definition))

@@ -218,3 +218,12 @@ func (s *Scheduler) IsSameMajorVersion(otherVersion string) bool {
 
 	return otherVer.Major() == schedulerVer.Major()
 }
+
+// IsSupersededPendingRoom identifies an old room that has yet to report a ping.
+// Callers also check that its runtime instance is still pending.
+func (s *Scheduler) IsSupersededPendingRoom(room *game_room.GameRoom) bool {
+	return room.Status == game_room.GameStatusPending &&
+		room.PingStatus == game_room.GameRoomPingStatusUnknown &&
+		room.RunningMatches == 0 && !room.IsValidationRoom &&
+		room.Version != "" && room.Version != s.Spec.Version && !s.IsSameMajorVersion(room.Version)
+}

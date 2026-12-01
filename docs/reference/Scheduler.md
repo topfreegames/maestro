@@ -57,10 +57,12 @@ rollingUpdate:
   drainActiveRooms: true
 ```
 
-During a rolling update, Maestro waits for rooms on the target version to be
-able to accept matches. It replaces rooms from superseded versions while
-keeping the desired number of serving rooms. It starts with empty rooms, then
-partially occupied rooms in order of fewest running matches, and finally full rooms.
+During a rolling update, Maestro can free surge capacity by removing old pods
+that are still pending and have never reported a ping. Before replacing a
+serving room, it waits for a room on the target version to be able to accept
+matches and preserves the desired number of serving rooms. It selects empty
+rooms first, then partially occupied rooms in order of fewest running matches,
+and finally full rooms.
 Room processes should stop accepting matches when they receive SIGTERM and
 finish their running matches within the configured termination grace period.
 Allow enough surge capacity for new rooms to start before old rooms are drained.
