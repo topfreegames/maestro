@@ -60,21 +60,22 @@ var (
 // Scheduler represents one of the basic maestro structs.
 // It holds GameRooms specifications, as well as optional events forwarders.
 type Scheduler struct {
-	Name            string `validate:"required,kube_resource_name"`
-	Game            string `validate:"required"`
-	State           string `validate:"required"`
-	RollbackVersion string
-	Spec            game_room.Spec
-	Autoscaling     *autoscaling.Autoscaling
-	PortRange       *port.PortRange
-	RoomsReplicas   int `validate:"min=0"`
-	CreatedAt       time.Time
-	LastDownscaleAt time.Time
-	MaxSurge        string                 `validate:"required,max_surge"`
-	Forwarders      []*forwarder.Forwarder `validate:"dive"`
-	Annotations     map[string]string
-	Labels          map[string]string
-	MatchAllocation *allocation.MatchAllocation `validate:"required"`
+	Name             string `validate:"required,kube_resource_name"`
+	Game             string `validate:"required"`
+	State            string `validate:"required"`
+	RollbackVersion  string
+	Spec             game_room.Spec
+	Autoscaling      *autoscaling.Autoscaling
+	PortRange        *port.PortRange
+	RoomsReplicas    int `validate:"min=0"`
+	CreatedAt        time.Time
+	LastDownscaleAt  time.Time
+	MaxSurge         string                 `validate:"required,max_surge"`
+	Forwarders       []*forwarder.Forwarder `validate:"dive"`
+	Annotations      map[string]string
+	Labels           map[string]string
+	MatchAllocation  *allocation.MatchAllocation `validate:"required"`
+	DrainActiveRooms bool
 }
 
 // NewScheduler instantiate a new scheduler struct.
@@ -163,6 +164,7 @@ func (s *Scheduler) IsMajorVersion(newScheduler *Scheduler) bool {
 			"RoomsReplicas",
 			"Autoscaling",
 			"MatchAllocation",
+			"DrainActiveRooms",
 		),
 	)
 }

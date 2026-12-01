@@ -112,6 +112,21 @@ func (mr *MockRoomManagerMockRecorder) GetRoomInstance(ctx, scheduler, roomID in
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetRoomInstance", reflect.TypeOf((*MockRoomManager)(nil).GetRoomInstance), ctx, scheduler, roomID)
 }
 
+// ListRoomsForRollingUpdate mocks base method.
+func (m *MockRoomManager) ListRoomsForRollingUpdate(ctx context.Context, schedulerName, targetVersion string, amount, minimumAvailableRooms int) ([]*game_room.GameRoom, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListRoomsForRollingUpdate", ctx, schedulerName, targetVersion, amount, minimumAvailableRooms)
+	ret0, _ := ret[0].([]*game_room.GameRoom)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListRoomsForRollingUpdate indicates an expected call of ListRoomsForRollingUpdate.
+func (mr *MockRoomManagerMockRecorder) ListRoomsForRollingUpdate(ctx, schedulerName, targetVersion, amount, minimumAvailableRooms interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListRoomsForRollingUpdate", reflect.TypeOf((*MockRoomManager)(nil).ListRoomsForRollingUpdate), ctx, schedulerName, targetVersion, amount, minimumAvailableRooms)
+}
+
 // ListRoomsWithDeletionPriority mocks base method.
 func (m *MockRoomManager) ListRoomsWithDeletionPriority(ctx context.Context, activeScheduler *entities.Scheduler, amount int) ([]*game_room.GameRoom, error) {
 	m.ctrl.T.Helper()

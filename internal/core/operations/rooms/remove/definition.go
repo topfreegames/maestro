@@ -47,6 +47,9 @@ type Definition struct {
 	Amount   int      `json:"amount"`
 	RoomsIDs []string `json:"rooms_ids"`
 	Reason   string   `json:"reason"`
+	// TargetVersion and MinimumAvailableRooms apply to opt-in rolling replacements.
+	TargetVersion         string `json:"target_version,omitempty"`
+	MinimumAvailableRooms int    `json:"minimum_available_rooms,omitempty"`
 }
 
 func (d *Definition) ShouldExecute(_ context.Context, _ []*operation.Operation) bool {

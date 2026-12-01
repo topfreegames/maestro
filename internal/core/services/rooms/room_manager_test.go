@@ -462,6 +462,115 @@ func TestRoomManager_UpdateRoom(t *testing.T) {
 	})
 }
 
+func TestRoomManager_ListRoomsForRollingUpdate(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	scheduler := newValidScheduler()
+	scheduler.Spec.Version = "2.1.0"
+	scheduler.DrainActiveRooms = true
+	oldReady := &game_room.GameRoom{ID: "old-ready", Version: "1.0.0", Status: game_room.GameStatusReady, LastPingAt: now}
+	oldBusy := &game_room.GameRoom{ID: "old-busy", Version: "1.0.0", Status: game_room.GameStatusActive, RunningMatches: 8, LastPingAt: now}
+	oldLight := &game_room.GameRoom{ID: "old-light", Version: "1.0.0", Status: game_room.GameStatusActive, RunningMatches: 2, LastPingAt: now}
+	oldFull := &game_room.GameRoom{ID: "old-full", Version: "1.0.0", Status: game_room.GameStatusOccupied, RunningMatches: 10, LastPingAt: now}
+	newReady := &game_room.GameRoom{ID: "new-ready", Version: "2.1.0", Status: game_room.GameStatusReady, LastPingAt: now}
+	newActive := &game_room.GameRoom{ID: "new-active", Version: "2.0.0", Status: game_room.GameStatusActive, RunningMatches: 1, LastPingAt: now}
+	newFull := &game_room.GameRoom{ID: "new-full", Version: "2.1.0", Status: game_room.GameStatusOccupied, RunningMatches: 10, LastPingAt: now}
+	newStale := &game_room.GameRoom{ID: "new-stale", Version: "2.1.0", Status: game_room.GameStatusReady, LastPingAt: now.Add(-2 * time.Minute)}
+	newValidation := &game_room.GameRoom{ID: "validation", Version: "2.1.0", Status: game_room.GameStatusReady, LastPingAt: now, IsValidationRoom: true}
+
+	for _, test := range []struct {
+		name     string
+		rooms    []*game_room.GameRoom
+		notReady string
+		amount   int
+		floor    int
+		want     []*game_room.GameRoom
+	}{
+		{
+			name:   "old idle first then old active with fewer matches",
+			rooms:  []*game_room.GameRoom{oldBusy, oldLight, oldFull, oldReady, newReady, newActive},
+			amount: 3,
+			floor:  4,
+			want:   []*game_room.GameRoom{oldReady, oldLight},
+		},
+		{
+			name:   "replace an old active room under sustained load",
+			rooms:  []*game_room.GameRoom{oldBusy, oldLight, newActive},
+			amount: 1,
+			floor:  2,
+			want:   []*game_room.GameRoom{oldLight},
+		},
+		{
+			name:   "the same replacement cannot be counted twice below the floor",
+			rooms:  []*game_room.GameRoom{oldBusy, newReady},
+			amount: 1,
+			floor:  2,
+		},
+		{
+			name:     "full stale validation and pending rooms provide no replacement capacity",
+			rooms:    []*game_room.GameRoom{oldBusy, newFull, newReady, newStale, newValidation},
+			notReady: newReady.ID,
+			amount:   1,
+			floor:    1,
+		},
+		{
+			name:   "never replace a target version room to fulfill the amount",
+			rooms:  []*game_room.GameRoom{oldFull, newReady, newActive},
+			amount: 2,
+			floor:  1,
+			want:   []*game_room.GameRoom{oldFull},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			storage := mockports.NewMockRoomStorage(ctrl)
+			instances := mockports.NewMockGameRoomInstanceStorage(ctrl)
+			schedulers := mockports.NewMockSchedulerStorage(ctrl)
+			schedulers.EXPECT().GetScheduler(ctx, scheduler.Name).Return(scheduler, nil)
+			manager := New(clockmock.NewFakeClock(now), nil, storage, schedulers, nil, instances, nil, nil,
+				RoomManagerConfig{RoomPingTimeout: time.Minute})
+			idsByStatus := make(map[game_room.GameRoomStatus][]string)
+			for _, room := range test.rooms {
+				idsByStatus[room.Status] = append(idsByStatus[room.Status], room.ID)
+				storage.EXPECT().GetRoom(ctx, scheduler.Name, room.ID).Return(room, nil)
+				if room == newStale || room.IsValidationRoom {
+					continue
+				}
+				status := game_room.InstanceReady
+				if room.ID == test.notReady {
+					status = game_room.InstancePending
+				}
+				instance := &game_room.Instance{Status: game_room.InstanceStatus{Type: status}}
+				instances.EXPECT().GetInstance(ctx, scheduler.Name, room.ID).Return(instance, nil)
+			}
+			for _, status := range []game_room.GameRoomStatus{
+				game_room.GameStatusReady, game_room.GameStatusActive, game_room.GameStatusOccupied,
+			} {
+				storage.EXPECT().GetRoomIDsByStatus(ctx, scheduler.Name, status).Return(idsByStatus[status], nil)
+			}
+
+			selected, err := manager.ListRoomsForRollingUpdate(ctx, scheduler.Name, scheduler.Spec.Version, test.amount, test.floor)
+			require.NoError(t, err)
+			if len(test.want) == 0 {
+				require.Empty(t, selected)
+			} else {
+				require.Equal(t, test.want, selected)
+			}
+		})
+	}
+
+	t.Run("a queued removal for a superseded target version is skipped", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		schedulers := mockports.NewMockSchedulerStorage(ctrl)
+		schedulers.EXPECT().GetScheduler(ctx, scheduler.Name).Return(scheduler, nil)
+		manager := New(nil, nil, nil, schedulers, nil, nil, nil, nil, RoomManagerConfig{})
+
+		selected, err := manager.ListRoomsForRollingUpdate(ctx, scheduler.Name, "3.0.0", 1, 2)
+		require.NoError(t, err)
+		require.Empty(t, selected)
+	})
+}
+
 func TestRoomManager_ListRoomsWithDeletionPriority(t *testing.T) {
 	mockCtrl := gomock.NewController(t)
 

@@ -48,6 +48,28 @@ This version can either be a Minor or a Major change.
 - Minor version: **Don't replace** game rooms in a switch active version event.
   - Info such as MaxSurge or forwarders, that do not impact the game rooms.
 
+### Draining active rooms during a rolling update
+
+Schedulers that host multiple matches per room can opt in with:
+
+```yaml
+rollingUpdate:
+  drainActiveRooms: true
+```
+
+During a rolling update, Maestro waits for rooms on the target version to be
+able to accept matches. It replaces rooms from superseded versions while
+keeping the desired number of serving rooms. It starts with empty rooms, then
+partially occupied rooms in order of fewest running matches, and finally full rooms.
+Room processes should stop accepting matches when they receive SIGTERM and
+finish their running matches within the configured termination grace period.
+Allow enough surge capacity for new rooms to start before old rooms are drained.
+
+The default is `false`. Include the option when submitting a full scheduler
+definition. When patching, omit `rollingUpdate` to retain the current setting.
+Changing the option alone is a minor scheduler update. Normal scale-down keeps
+its existing room selection policy.
+
 ### Example
 A complete Scheduler looks like this:
 

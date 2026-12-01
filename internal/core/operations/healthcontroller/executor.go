@@ -199,20 +199,25 @@ func (ex *Executor) ensureDesiredAmountOfInstances(ctx context.Context, op *oper
 	switch {
 	case actualAmount > desiredAmount: // Need to scale down
 		removeAmount := actualAmount - desiredAmount
-		reason := remove.ScaleDown
-		if isRollingUpdating {
-			reason = remove.RollingUpdateReplace
-			removeAmount = CapRollingUpdateDownscaleAmount(ctx, availableRooms, removeAmount, ex.roomStorage, scheduler, logger)
-		}
-		removeOperation, err := ex.operationManager.CreatePriorityOperation(ctx, op.SchedulerName, &remove.Definition{
+		removeDefinition := &remove.Definition{
 			Amount: removeAmount,
-			Reason: reason,
-		})
+			Reason: remove.ScaleDown,
+		}
+		if isRollingUpdating {
+			removeDefinition.Reason = remove.RollingUpdateReplace
+			if scheduler.DrainActiveRooms {
+				removeDefinition.TargetVersion = scheduler.Spec.Version
+				removeDefinition.MinimumAvailableRooms = desiredAmount
+			} else {
+				removeDefinition.Amount = CapRollingUpdateDownscaleAmount(ctx, availableRooms, removeAmount, ex.roomStorage, scheduler, logger)
+			}
+		}
+		removeOperation, err := ex.operationManager.CreatePriorityOperation(ctx, op.SchedulerName, removeDefinition)
 		if err != nil {
 			return err
 		}
 		tookAction = true
-		msgToAppend = fmt.Sprintf("created operation (id: %s) to remove %v rooms.", removeOperation.ID, removeAmount)
+		msgToAppend = fmt.Sprintf("created operation (id: %s) to remove %v rooms.", removeOperation.ID, removeDefinition.Amount)
 	case actualAmount < desiredAmount: // Need to scale up
 		addAmount := desiredAmount - actualAmount
 		addOperation, err := ex.operationManager.CreatePriorityOperation(ctx, op.SchedulerName, &add.Definition{

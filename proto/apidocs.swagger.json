@@ -927,6 +927,10 @@
         "matchAllocation": {
           "$ref": "#/definitions/v1MatchAllocation",
           "title": "Configuration for matches allocation in the Game Rooms"
+        },
+        "rollingUpdate": {
+          "$ref": "#/definitions/v1RollingUpdate",
+          "description": "Rolling update options for this scheduler version."
         }
       },
       "description": "Scheduler is the struct that defines a maestro scheduler."
@@ -980,6 +984,10 @@
         "matchAllocation": {
           "$ref": "#/definitions/v1MatchAllocation",
           "title": "Configuration for matches allocation in the Game Rooms"
+        },
+        "rollingUpdate": {
+          "$ref": "#/definitions/v1RollingUpdate",
+          "description": "Rolling update options. Omit to retain existing settings."
         }
       },
       "description": "PatchSchedulerRequest is the struct that defines a partial update of a maestro scheduler."
@@ -1379,6 +1387,10 @@
         "matchAllocation": {
           "$ref": "#/definitions/v1MatchAllocation",
           "title": "Configuration for matches allocation in the Game Rooms"
+        },
+        "rollingUpdate": {
+          "$ref": "#/definitions/v1RollingUpdate",
+          "description": "Rolling update options for this scheduler."
         }
       },
       "description": "Scheduler is the struct that defines a maestro scheduler."
@@ -1836,6 +1848,16 @@
       },
       "description": "Port range is the range definition that the rooms will use. If a scheduler\ndefines its range as 0-1000 (start-end), it is guarantee that all rooms be\nwithin this range."
     },
+    "v1RollingUpdate": {
+      "type": "object",
+      "properties": {
+        "drainActiveRooms": {
+          "type": "boolean",
+          "description": "Allow draining partially occupied rooms from the previous version once replacement capacity is available. Defaults to false."
+        }
+      },
+      "description": "Options for replacing rooms during a rolling update."
+    },
     "v1RoomOccupancy": {
       "type": "object",
       "properties": {
@@ -1923,6 +1945,10 @@
         "matchAllocation": {
           "$ref": "#/definitions/v1MatchAllocation",
           "title": "Configuration for matches allocation in the Game Rooms"
+        },
+        "rollingUpdate": {
+          "$ref": "#/definitions/v1RollingUpdate",
+          "description": "Rolling update options."
         }
       },
       "description": "Scheduler definition."
@@ -2037,6 +2063,10 @@
         "matchAllocation": {
           "$ref": "#/definitions/v1MatchAllocation",
           "title": "Configuration for matches allocation in the Game Rooms"
+        },
+        "rollingUpdate": {
+          "$ref": "#/definitions/v1RollingUpdate",
+          "description": "Rolling update options."
         }
       },
       "title": "Scheduler message used in the \"ListScheduler version\" definition. The \"spec\" is not implemented\non this message since it's unnecessary for the list function"

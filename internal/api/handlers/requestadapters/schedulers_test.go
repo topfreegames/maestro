@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/topfreegames/maestro/internal/api/handlers/requestadapters"
 	"github.com/topfreegames/maestro/internal/core/entities"
 	"github.com/topfreegames/maestro/internal/core/entities/allocation"
@@ -44,6 +45,26 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+func TestPatchSchedulerRollingUpdate(t *testing.T) {
+	scheduler := entities.Scheduler{DrainActiveRooms: true}
+	patched, err := patch.PatchScheduler(scheduler, requestadapters.FromApiPatchSchedulerRequestToChangeMap(&api.PatchSchedulerRequest{}))
+	require.NoError(t, err)
+	require.True(t, patched.DrainActiveRooms)
+
+	patched, err = patch.PatchScheduler(scheduler, requestadapters.FromApiPatchSchedulerRequestToChangeMap(&api.PatchSchedulerRequest{
+		RollingUpdate: &api.RollingUpdate{DrainActiveRooms: false},
+	}))
+	require.NoError(t, err)
+	require.False(t, patched.DrainActiveRooms)
+
+	patched, err = patch.PatchScheduler(*patched, requestadapters.FromApiPatchSchedulerRequestToChangeMap(&api.PatchSchedulerRequest{
+		RollingUpdate: &api.RollingUpdate{DrainActiveRooms: true},
+	}))
+	require.NoError(t, err)
+	require.True(t, patched.DrainActiveRooms)
+	require.True(t, requestadapters.FromEntitySchedulerToListResponse(patched).GetRollingUpdate().GetDrainActiveRooms())
+}
 
 func TestFromApiPatchSchedulerRequestToChangeMap(t *testing.T) {
 	err := validations.RegisterValidations()
@@ -480,8 +501,9 @@ func TestFromApiCreateSchedulerRequestToEntity(t *testing.T) {
 			Title: "convert create api scheduler to entity scheduler",
 			Input: Input{
 				CreateScheduler: &api.CreateSchedulerRequest{
-					Name: genericString,
-					Game: genericString,
+					Name:          genericString,
+					Game:          genericString,
+					RollingUpdate: &api.RollingUpdate{DrainActiveRooms: true},
 					Spec: &api.Spec{
 						Version:                genericValidVersion,
 						TerminationGracePeriod: durationpb.New(time.Duration(10)),
@@ -580,9 +602,10 @@ func TestFromApiCreateSchedulerRequestToEntity(t *testing.T) {
 			},
 			Output: Output{
 				Scheduler: &entities.Scheduler{
-					Name:  genericString,
-					Game:  genericString,
-					State: entities.StateCreating,
+					Name:             genericString,
+					Game:             genericString,
+					State:            entities.StateCreating,
+					DrainActiveRooms: true,
 					Spec: game_room.Spec{
 						Version:                genericValidVersion,
 						TerminationGracePeriod: time.Duration(10),
@@ -1162,8 +1185,9 @@ func TestFromApiNewSchedulerVersionRequestToEntity(t *testing.T) {
 			Title: "convert newSchedulerVersion api scheduler to entity scheduler",
 			Input: Input{
 				NewSchedulerVersion: &api.NewSchedulerVersionRequest{
-					Name: genericString,
-					Game: genericString,
+					Name:          genericString,
+					Game:          genericString,
+					RollingUpdate: &api.RollingUpdate{DrainActiveRooms: true},
 					Spec: &api.Spec{
 						Version:                genericValidVersion,
 						TerminationGracePeriod: durationpb.New(time.Duration(10)),
@@ -1262,9 +1286,10 @@ func TestFromApiNewSchedulerVersionRequestToEntity(t *testing.T) {
 			},
 			Output: Output{
 				Scheduler: &entities.Scheduler{
-					Name:  genericString,
-					Game:  genericString,
-					State: entities.StateCreating,
+					Name:             genericString,
+					Game:             genericString,
+					State:            entities.StateCreating,
+					DrainActiveRooms: true,
 					Spec: game_room.Spec{
 						Version:                genericValidVersion,
 						TerminationGracePeriod: time.Duration(10),

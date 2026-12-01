@@ -57,6 +57,10 @@ func FromApiPatchSchedulerRequestToChangeMap(request *api.PatchSchedulerRequest)
 		patchMap[patch.LabelSchedulerMaxSurge] = request.GetMaxSurge()
 	}
 
+	if request.RollingUpdate != nil {
+		patchMap[patch.LabelDrainActiveRooms] = request.GetRollingUpdate().GetDrainActiveRooms()
+	}
+
 	if request.RoomsReplicas != nil {
 		patchMap[patch.LabelSchedulerRoomsReplicas] = int(request.GetRoomsReplicas())
 	}
@@ -118,7 +122,7 @@ func FromApiCreateSchedulerRequestToEntity(request *api.CreateSchedulerRequest) 
 		return nil, err
 	}
 
-	return entities.NewScheduler(
+	scheduler, err := entities.NewScheduler(
 		request.GetName(),
 		request.GetGame(),
 		entities.StateCreating,
@@ -132,6 +136,8 @@ func FromApiCreateSchedulerRequestToEntity(request *api.CreateSchedulerRequest) 
 		request.GetLabels(),
 		fromApiMatchAllocation(request.GetMatchAllocation()),
 	)
+	scheduler.DrainActiveRooms = request.GetRollingUpdate().GetDrainActiveRooms()
+	return scheduler, err
 }
 
 func FromEntitySchedulerToListResponse(entity *entities.Scheduler) *api.SchedulerWithoutSpec {
@@ -145,6 +151,7 @@ func FromEntitySchedulerToListResponse(entity *entities.Scheduler) *api.Schedule
 		MaxSurge:        entity.MaxSurge,
 		RoomsReplicas:   int32(entity.RoomsReplicas),
 		MatchAllocation: fromEntityMatchAllocationToResponse(entity.MatchAllocation),
+		RollingUpdate:   fromEntityRollingUpdateToResponse(entity),
 	}
 }
 
@@ -154,7 +161,7 @@ func FromApiNewSchedulerVersionRequestToEntity(request *api.NewSchedulerVersionR
 		return nil, err
 	}
 
-	return entities.NewScheduler(
+	scheduler, err := entities.NewScheduler(
 		request.GetName(),
 		request.GetGame(),
 		entities.StateCreating,
@@ -171,6 +178,8 @@ func FromApiNewSchedulerVersionRequestToEntity(request *api.NewSchedulerVersionR
 		request.GetLabels(),
 		fromApiMatchAllocation(request.GetMatchAllocation()),
 	)
+	scheduler.DrainActiveRooms = request.GetRollingUpdate().GetDrainActiveRooms()
+	return scheduler, err
 }
 
 func FromEntitySchedulerToResponse(entity *entities.Scheduler) (*api.Scheduler, error) {
@@ -194,7 +203,15 @@ func FromEntitySchedulerToResponse(entity *entities.Scheduler) (*api.Scheduler, 
 		Annotations:     entity.Annotations,
 		Labels:          entity.Labels,
 		MatchAllocation: fromEntityMatchAllocationToResponse(entity.MatchAllocation),
+		RollingUpdate:   fromEntityRollingUpdateToResponse(entity),
 	}, nil
+}
+
+func fromEntityRollingUpdateToResponse(scheduler *entities.Scheduler) *api.RollingUpdate {
+	if scheduler.DrainActiveRooms {
+		return &api.RollingUpdate{DrainActiveRooms: true}
+	}
+	return nil
 }
 
 func FromEntitySchedulerVersionListToResponse(entity []*entities.SchedulerVersion) []*api.SchedulerVersion {

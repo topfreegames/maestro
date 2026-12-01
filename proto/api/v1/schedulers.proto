@@ -131,6 +131,8 @@ message CreateSchedulerRequest {
   map<string, string> labels = 10;
   // Configuration for matches allocation in the Game Rooms
   optional MatchAllocation match_allocation = 11;
+  // Rolling update options for this scheduler.
+  RollingUpdate rolling_update = 12;
 }
 
 // Get Scheduler operation request
@@ -171,6 +173,8 @@ message NewSchedulerVersionRequest {
   map<string, string> labels = 10;
   // Configuration for matches allocation in the Game Rooms
   optional MatchAllocation match_allocation = 11;
+  // Rolling update options for this scheduler version.
+  RollingUpdate rolling_update = 12;
 }
 
 // Update schedule operation response payload.
@@ -201,6 +205,8 @@ message PatchSchedulerRequest {
   map<string, string> labels = 9;
   // Configuration for matches allocation in the Game Rooms
   optional MatchAllocation match_allocation = 10;
+  // Rolling update options. Omit to retain existing settings.
+  RollingUpdate rolling_update = 11;
 }
 
 // PatchSchedulerResponse have the operation response id that represents the operation creted to this change.

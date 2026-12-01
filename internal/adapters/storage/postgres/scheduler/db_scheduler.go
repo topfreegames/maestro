@@ -64,6 +64,7 @@ type schedulerInfo struct {
 	Labels                 map[string]string
 	LastDownscaleAt        time.Time
 	MatchAllocation        *allocation.MatchAllocation
+	DrainActiveRooms       bool `json:",omitempty"`
 }
 
 func NewDBScheduler(scheduler *entities.Scheduler) *Scheduler {
@@ -81,6 +82,7 @@ func NewDBScheduler(scheduler *entities.Scheduler) *Scheduler {
 		Labels:                 scheduler.Labels,
 		LastDownscaleAt:        scheduler.LastDownscaleAt,
 		MatchAllocation:        scheduler.MatchAllocation,
+		DrainActiveRooms:       scheduler.DrainActiveRooms,
 	}
 	yamlBytes, _ := yaml.Marshal(info)
 	return &Scheduler{
@@ -118,14 +120,15 @@ func (s *Scheduler) ToScheduler() (*entities.Scheduler, error) {
 			Affinity:               info.Affinity,
 			Containers:             info.Containers,
 		},
-		PortRange:       info.PortRange,
-		RollbackVersion: s.RollbackVersion,
-		CreatedAt:       s.CreatedAt.Time,
-		LastDownscaleAt: info.LastDownscaleAt,
-		MaxSurge:        info.MaxSurge,
-		RoomsReplicas:   info.RoomsReplicas,
-		Forwarders:      info.Forwarders,
-		Autoscaling:     info.Autoscaling,
-		MatchAllocation: info.MatchAllocation,
+		PortRange:        info.PortRange,
+		RollbackVersion:  s.RollbackVersion,
+		CreatedAt:        s.CreatedAt.Time,
+		LastDownscaleAt:  info.LastDownscaleAt,
+		MaxSurge:         info.MaxSurge,
+		RoomsReplicas:    info.RoomsReplicas,
+		Forwarders:       info.Forwarders,
+		Autoscaling:      info.Autoscaling,
+		MatchAllocation:  info.MatchAllocation,
+		DrainActiveRooms: info.DrainActiveRooms,
 	}, nil
 }

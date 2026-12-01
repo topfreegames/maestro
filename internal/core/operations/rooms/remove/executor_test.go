@@ -422,6 +422,45 @@ func TestExecutor_Execute(t *testing.T) {
 	})
 }
 
+func TestExecutor_UsesActiveRoomDrainOnlyForOptInRollingReplacement(t *testing.T) {
+	ctx := context.Background()
+	scheduler := newValidScheduler()
+	scheduler.DrainActiveRooms = true
+	op := &operation.Operation{ID: "op", SchedulerName: scheduler.Name}
+	oldRoom := &game_room.GameRoom{ID: "old", SchedulerID: scheduler.Name, Status: game_room.GameStatusActive}
+
+	t.Run("replace an active room using the rollout selector", func(t *testing.T) {
+		executor, _, rooms, operations, _ := testSetup(t, Config{})
+		def := &Definition{Reason: RollingUpdateReplace, Amount: 2, TargetVersion: "2.0.0", MinimumAvailableRooms: 2}
+		rooms.EXPECT().ListRoomsForRollingUpdate(ctx, scheduler.Name, "2.0.0", 2, 2).
+			Return([]*game_room.GameRoom{oldRoom}, nil)
+		rooms.EXPECT().DeleteRoom(gomock.Any(), oldRoom, RollingUpdateReplace).Return(nil)
+		operations.EXPECT().AppendOperationEventToExecutionHistory(ctx, op, "removed 1 rooms")
+
+		require.NoError(t, executor.Execute(ctx, op, def))
+	})
+
+	t.Run("normal scale-down keeps the existing selector", func(t *testing.T) {
+		executor, _, rooms, operations, schedulers := testSetup(t, Config{})
+		schedulers.EXPECT().GetActiveScheduler(ctx, scheduler.Name).Return(scheduler, nil)
+		rooms.EXPECT().ListRoomsWithDeletionPriority(ctx, scheduler, 1).Return(nil, nil)
+		operations.EXPECT().AppendOperationEventToExecutionHistory(ctx, op, "removed 0 rooms")
+
+		require.NoError(t, executor.Execute(ctx, op, &Definition{Reason: ScaleDown, Amount: 1}))
+	})
+
+	t.Run("default rollout keeps the existing selector", func(t *testing.T) {
+		executor, _, rooms, operations, schedulers := testSetup(t, Config{})
+		defaultScheduler := *scheduler
+		defaultScheduler.DrainActiveRooms = false
+		schedulers.EXPECT().GetActiveScheduler(ctx, scheduler.Name).Return(&defaultScheduler, nil)
+		rooms.EXPECT().ListRoomsWithDeletionPriority(ctx, &defaultScheduler, 1).Return(nil, nil)
+		operations.EXPECT().AppendOperationEventToExecutionHistory(ctx, op, "removed 0 rooms")
+
+		require.NoError(t, executor.Execute(ctx, op, &Definition{Reason: RollingUpdateReplace, Amount: 1}))
+	})
+}
+
 func testSetup(t *testing.T, cfg Config) (*Executor, *mockports.MockRoomStorage, *mockports.MockRoomManager, *mockports.MockOperationManager, *mockports.MockSchedulerManager) {
 	mockCtrl := gomock.NewController(t)
 

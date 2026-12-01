@@ -23,10 +23,12 @@
 package rooms
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -286,6 +288,83 @@ func (m *RoomManager) ListRoomsWithDeletionPriority(ctx context.Context, activeS
 	result := append(toDeleteRooms, terminatingRooms...)
 
 	return result, nil
+}
+
+func (m *RoomManager) ListRoomsForRollingUpdate(ctx context.Context, schedulerName, targetVersion string, amount, minimumAvailableRooms int) ([]*game_room.GameRoom, error) {
+	scheduler, err := m.SchedulerStorage.GetScheduler(ctx, schedulerName)
+	if err != nil {
+		return nil, fmt.Errorf("get active scheduler for rolling update: %w", err)
+	}
+	if !scheduler.DrainActiveRooms || scheduler.Spec.Version != targetVersion {
+		return nil, nil
+	}
+
+	statuses := []game_room.GameRoomStatus{
+		game_room.GameStatusReady,
+		game_room.GameStatusActive,
+		game_room.GameStatusOccupied,
+	}
+	var roomIDs []string
+	for _, status := range statuses {
+		ids, err := m.RoomStorage.GetRoomIDsByStatus(ctx, schedulerName, status)
+		if err != nil {
+			return nil, fmt.Errorf("list %s rooms for rolling update: %w", status, err)
+		}
+		roomIDs = append(roomIDs, ids...)
+	}
+
+	availableRooms := 0
+	replacementRooms := 0
+	oldRooms := make(map[game_room.GameRoomStatus][]*game_room.GameRoom, len(statuses))
+	pingThreshold := m.Clock.Now().Add(-m.Config.RoomPingTimeout)
+	for _, id := range removeDuplicateValues(roomIDs) {
+		room, err := m.RoomStorage.GetRoom(ctx, schedulerName, id)
+		if errors.Is(err, porterrors.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("get room %s for rolling update: %w", id, err)
+		}
+		if room.IsValidationRoom || room.Version == "" || room.LastPingAt.Before(pingThreshold) || !slices.Contains(statuses, room.Status) {
+			continue
+		}
+
+		instance, err := m.InstanceStorage.GetInstance(ctx, schedulerName, id)
+		if errors.Is(err, porterrors.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("get room instance %s for rolling update: %w", id, err)
+		}
+		if instance.Status.Type != game_room.InstanceReady {
+			continue
+		}
+
+		availableRooms++
+		if room.Version == targetVersion || scheduler.IsSameMajorVersion(room.Version) {
+			if room.Status == game_room.GameStatusReady || room.Status == game_room.GameStatusActive {
+				replacementRooms++
+			}
+			continue
+		}
+		oldRooms[room.Status] = append(oldRooms[room.Status], room)
+	}
+
+	// A replacement must be able to take matches, and pending or terminating
+	// instances must not count toward the floor.
+	amount = min(amount, replacementRooms, availableRooms-minimumAvailableRooms)
+	if amount <= 0 {
+		return nil, nil
+	}
+	slices.SortFunc(oldRooms[game_room.GameStatusActive], func(a, b *game_room.GameRoom) int {
+		return cmp.Compare(a.RunningMatches, b.RunningMatches)
+	})
+	var selected []*game_room.GameRoom
+	for _, status := range statuses {
+		rooms := oldRooms[status]
+		selected = append(selected, rooms[:min(len(rooms), amount-len(selected))]...)
+	}
+	return selected, nil
 }
 
 func (m *RoomManager) SchedulerMaxSurge(ctx context.Context, scheduler *entities.Scheduler) (int, error) {

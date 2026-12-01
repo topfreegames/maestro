@@ -43,6 +43,8 @@ const (
 	LabelSchedulerPortRange = "port_range"
 	// LabelSchedulerMaxSurge is the max surge key in the patch map.
 	LabelSchedulerMaxSurge = "max_surge"
+	// LabelDrainActiveRooms is the active-room rollout option in the patch map.
+	LabelDrainActiveRooms = "drain_active_rooms"
 	// LabelSchedulerRoomsReplicas is the rooms replicas key in the patch map.
 	LabelSchedulerRoomsReplicas = "rooms_replicas"
 	// LabelAutoscaling is the key to autoscaling in the patch map.
@@ -104,6 +106,12 @@ func PatchScheduler(scheduler entities.Scheduler, patchMap map[string]interface{
 
 	if _, ok := patchMap[LabelSchedulerMaxSurge]; ok {
 		scheduler.MaxSurge = fmt.Sprint(patchMap[LabelSchedulerMaxSurge])
+	}
+
+	if value, ok := patchMap[LabelDrainActiveRooms]; ok {
+		if scheduler.DrainActiveRooms, ok = value.(bool); !ok {
+			return nil, fmt.Errorf("error parsing scheduler: drain active rooms malformed")
+		}
 	}
 
 	if _, ok := patchMap[LabelSchedulerRoomsReplicas]; ok {

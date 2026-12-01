@@ -166,6 +166,12 @@ message OptionalSpec {
   optional string affinity = 5;
 }
 
+// Options for replacing rooms during a rolling update.
+message RollingUpdate {
+  // Allow draining partially occupied rooms from the previous version once replacement capacity is available. Defaults to false.
+  bool drain_active_rooms = 1;
+}
+
 // Scheduler definition.
 message Scheduler {
   // Name is an unique identifier for the scheduler.
@@ -195,6 +201,8 @@ message Scheduler {
   map<string, string> labels = 12;
   // Configuration for matches allocation in the Game Rooms
   optional MatchAllocation match_allocation = 13;
+  // Rolling update options.
+  RollingUpdate rolling_update = 14;
 }
 
 // Scheduler message used in the "ListScheduler version" definition. The "spec" is not implemented
@@ -219,6 +227,8 @@ message SchedulerWithoutSpec {
   int32 rooms_replicas = 8;
   // Configuration for matches allocation in the Game Rooms
   optional MatchAllocation match_allocation = 9;
+  // Rolling update options.
+  RollingUpdate rolling_update = 10;
 }
 
 // The List Operation Item object representation.
